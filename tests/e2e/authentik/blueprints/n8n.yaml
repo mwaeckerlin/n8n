@@ -1,0 +1,169 @@
+version: 1
+metadata:
+  name: n8n end-to-end test
+entries:
+  # the provider below uses two flows of the default blueprints, which may run after this one
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers:
+        path: default/flow-default-provider-authorization-implicit-consent.yaml
+      required: true
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers:
+        path: default/flow-default-provider-invalidation.yaml
+      required: true
+  # the claims of the outpost, from which it writes the X-authentik-* headers,
+  # come from scope mappings of two system blueprints, which may also run after this one
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers:
+        path: system/providers-oauth2.yaml
+      required: true
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers:
+        path: system/providers-proxy.yaml
+      required: true
+  - model: authentik_core.group
+    id: n8n-admins
+    identifiers:
+      name: n8n-admins
+    attrs:
+      is_superuser: false
+  - model: authentik_core.group
+    id: n8n-members
+    identifiers:
+      name: n8n-members
+    attrs:
+      is_superuser: false
+  - model: authentik_core.group
+    id: n8n-others
+    identifiers:
+      name: n8n-others
+    attrs:
+      is_superuser: false
+  # the first member of n8n-admins to sign in becomes the owner of n8n
+  - model: authentik_core.user
+    identifiers:
+      username: n8n-admin
+    attrs:
+      name: Ada Admin
+      email: admin@e2e.example
+      password: !Env N8N_E2E_USER_PASSWORD
+      groups:
+        - !KeyOf n8n-admins
+        - !KeyOf n8n-others
+  - model: authentik_core.user
+    identifiers:
+      username: n8n-admin2
+    attrs:
+      name: Alan Admin
+      email: admin2@e2e.example
+      password: !Env N8N_E2E_USER_PASSWORD
+      groups:
+        - !KeyOf n8n-admins
+  - model: authentik_core.user
+    identifiers:
+      username: n8n-member
+    attrs:
+      name: Mia Member
+      email: member@e2e.example
+      password: !Env N8N_E2E_USER_PASSWORD
+      groups:
+        - !KeyOf n8n-members
+  - model: authentik_core.user
+    identifiers:
+      username: n8n-outsider
+    attrs:
+      name: Otto Outsider
+      email: outsider@e2e.example
+      password: !Env N8N_E2E_USER_PASSWORD
+      groups:
+        - !KeyOf n8n-others
+  # the account before-proxy@e2e.example, which the owner of n8n invites, goes
+  # to n8n-linked with n8n-users link, though Authentik names another email for
+  # n8n-linked; n8n-impostor has the email of the account
+  - model: authentik_core.user
+    identifiers:
+      username: n8n-linked
+    attrs:
+      name: Lina Linked
+      email: linked@e2e.example
+      password: !Env N8N_E2E_USER_PASSWORD
+      groups:
+        - !KeyOf n8n-members
+  - model: authentik_core.user
+    identifiers:
+      username: n8n-impostor
+    attrs:
+      name: Ivo Impostor
+      email: before-proxy@e2e.example
+      password: !Env N8N_E2E_USER_PASSWORD
+      groups:
+        - !KeyOf n8n-members
+  # the test changes groups through the API of Authentik with the token of
+  # this service account
+  - model: authentik_core.group
+    id: e2e-api
+    identifiers:
+      name: e2e-api
+    attrs:
+      is_superuser: true
+  - model: authentik_core.user
+    id: e2e-api-user
+    identifiers:
+      username: e2e-api
+    attrs:
+      name: e2e API
+      type: service_account
+      groups:
+        - !KeyOf e2e-api
+  - model: authentik_core.token
+    identifiers:
+      identifier: e2e-api-token
+    attrs:
+      user: !KeyOf e2e-api-user
+      intent: api
+      key: !Env N8N_E2E_AUTHENTIK_TOKEN
+      expiring: false
+      description: API of the end-to-end test
+  - model: authentik_providers_proxy.proxyprovider
+    id: provider
+    identifiers:
+      name: n8n
+    attrs:
+      mode: forward_single
+      external_host: http://proxy:8080
+      # the outpost asks Authentik again for the claims, the groups among them,
+      # when this validity of its session ends
+      access_token_validity: !Env [N8N_E2E_TOKEN_VALIDITY, "hours=1"]
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-email]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/proxy/scope-proxy]]
+  - model: authentik_core.application
+    identifiers:
+      slug: n8n
+    attrs:
+      name: n8n
+      provider: !KeyOf provider
+  # the embedded outpost answers the forward auth of Traefik for the provider,
+  # and sends the browser to Authentik at the address the browser reaches
+  - model: authentik_outposts.outpost
+    identifiers:
+      managed: goauthentik.io/outposts/embedded
+    attrs:
+      name: authentik Embedded Outpost
+      type: proxy
+      providers:
+        - !KeyOf provider
+      config:
+        authentik_host: http://authentik:9000/
+        authentik_host_insecure: false
+        authentik_host_browser: ""
+        log_level: info
+        object_naming_template: ak-outpost-%(name)s

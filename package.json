@@ -1,0 +1,28 @@
+{
+  "name": "@mwaeckerlin/n8n",
+  "version": "1.0.0",
+  "description": "n8n of the upstream image, signed in by a trusted forward-auth proxy such as the Authentik outpost",
+  "scripts": {
+    "build": "docker compose build",
+    "start": "docker compose up --build --force-recreate --remove-orphans",
+    "start:daemon": "docker compose up -d --build --force-recreate --remove-orphans",
+    "start:dev": "docker compose up --build --force-recreate --remove-orphans",
+    "stop": "docker compose down",
+    "deploy": "docker compose push",
+    "test": "node tests/run.mjs",
+    "test:resume": "node tests/run.mjs --resume",
+    "test:list": "node tests/run.mjs --list",
+    "test:contracts": "node tests/run.mjs --from docs --to image",
+    "test:docs": "bash tests/docs-contract.sh",
+    "test:pipeline": "bash tests/pipeline-contract.sh",
+    "test:owned": "bash tests/test-owned.sh",
+    "test:unit": "node --test app/settings.test.cjs app/sign-in.test.cjs app/keys.test.cjs app/users.test.cjs app/database.test.cjs app/healthcheck.test.cjs",
+    "test:image": "bash tests/image-contract.sh mwaeckerlin/n8n",
+    "test:e2e": "node tests/run.mjs --from e2e:main --to e2e:mutant-groups",
+    "test:e2e:main": "bash tests/run-e2e.sh main",
+    "test:e2e:groups": "bash tests/run-e2e.sh groups",
+    "test:e2e:mutant-network": "bash tests/run-e2e.sh mutant-network",
+    "test:e2e:mutant-accounts": "bash tests/run-e2e.sh mutant-accounts",
+    "test:e2e:mutant-groups": "bash tests/run-e2e.sh mutant-groups"
+  }
+}

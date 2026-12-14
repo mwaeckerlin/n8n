@@ -1,0 +1,152 @@
+# End-to-end stack of tests/run-e2e.sh: Authentik with its embedded outpost
+# as the identity provider, Traefik with the forward auth of the deployment,
+# the image under test, and pytest with Playwright. Every network is internal:
+# nothing reaches the internet. The passwords are test values of this stack
+# only, handed in by tests/run-e2e.sh, which also names the compose project,
+# the images and the owner label of each run.
+
+# the machine queue attributes the containers to the run that started them, and
+# tests/run-e2e.sh removes only a stack whose resources carry its owner
+x-labels: &labels
+  claude.machine-run: ${PACTA_LOCK_HOLDER_MACHINE:-}
+  n8n.e2e-owner: ${E2E_OWNER:?run the stack through tests/run-e2e.sh}
+
+x-authentik: &authentik
+  labels: *labels
+  build:
+    context: authentik
+    args:
+      AUTHENTIK_VERSION: ${AUTHENTIK_VERSION:?run the stack through tests/run-e2e.sh}
+  image: ${E2E_AUTHENTIK_IMAGE:?run the stack through tests/run-e2e.sh}
+  user: "1000:1000"
+  # Authentik ends when its database goes away during its start, as the first start of postgres does
+  restart: on-failure
+  environment:
+    AUTHENTIK_SECRET_KEY: file:///run/secrets/authentik_secret_key
+    AUTHENTIK_POSTGRESQL__HOST: authentik-db
+    AUTHENTIK_POSTGRESQL__USER: authentik
+    AUTHENTIK_POSTGRESQL__NAME: authentik
+    AUTHENTIK_POSTGRESQL__PASSWORD: file:///run/secrets/authentik_db_password
+    AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+    AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
+    N8N_E2E_USER_PASSWORD: ${N8N_E2E_USER_PASSWORD:?run the stack through tests/run-e2e.sh}
+    N8N_E2E_AUTHENTIK_TOKEN: ${N8N_E2E_AUTHENTIK_TOKEN:?run the stack through tests/run-e2e.sh}
+    # the validity of a session of the outpost; the range groups shortens it
+    N8N_E2E_TOKEN_VALIDITY: ${E2E_TOKEN_VALIDITY:-hours=1}
+  secrets:
+    - authentik_secret_key
+    - authentik_db_password
+  depends_on:
+    authentik-db:
+      condition: service_healthy
+
+services:
+  authentik-db:
+    labels: *labels
+    image: postgres:latest
+    user: postgres:postgres
+    environment:
+      POSTGRES_USER: authentik
+      POSTGRES_DB: authentik
+      POSTGRES_PASSWORD_FILE: /run/secrets/authentik_db_password
+    secrets:
+      - authentik_db_password
+    healthcheck:
+      # over TCP: the first start initialises the database on a server that listens on its socket only, then restarts it
+      test: [CMD-SHELL, "pg_isready -h 127.0.0.1 -U authentik -d authentik"]
+      interval: 3s
+      timeout: 3s
+      retries: 60
+    networks:
+      - idp
+
+  # the server carries the embedded outpost, which answers the forward auth
+  authentik:
+    <<: *authentik
+    command: server
+    networks:
+      - idp
+      - front
+
+  # the worker applies the blueprint: groups, users, provider, application, outpost
+  authentik-worker:
+    <<: *authentik
+    command: worker
+    networks:
+      - idp
+
+  # Traefik with the forward auth of the deployment; it reaches n8n through
+  # the network back alone, whose subnet n8n trusts
+  proxy:
+    labels: *labels
+    build: proxy
+    image: ${E2E_PROXY_IMAGE:?run the stack through tests/run-e2e.sh}
+    user: "65534:65534"
+    networks:
+      - front
+      - back
+
+  # the image under test, as the build step built it; tests/run-e2e.sh sets
+  # the trusted network to the subnet of back once the proxy has created it
+  n8n:
+    labels: *labels
+    image: ${E2E_APP_IMAGE:?run the stack through tests/run-e2e.sh}
+    pull_policy: never
+    user: "1000:1000"
+    environment:
+      N8N_AUTH_TRUSTED_NETWORKS: ${E2E_TRUSTED_NETWORK:-}
+      N8N_AUTH_ADMIN_GROUP: n8n-admins
+      N8N_AUTH_MEMBER_GROUP: n8n-members
+      N8N_SECURE_COOKIE: "false"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+      N8N_PROXY_HOPS: "1"
+      WEBHOOK_URL: http://proxy:8080/
+    volumes:
+      - data:/home/node/.n8n
+    networks:
+      # the browser reaches n8n here without the proxy, as a caller n8n does not trust
+      front:
+      back:
+        aliases: [n8n-back]
+
+  # Chromium through the proxy, and directly at n8n; /state carries the API key
+  # of a test to the tests that run after a step of tests/run-e2e.sh
+  browser:
+    labels: *labels
+    build: browser
+    image: ${E2E_BROWSER_IMAGE:?run the stack through tests/run-e2e.sh}
+    environment:
+      N8N_E2E_USER_PASSWORD: ${N8N_E2E_USER_PASSWORD:?run the stack through tests/run-e2e.sh}
+      N8N_E2E_AUTHENTIK_TOKEN: ${N8N_E2E_AUTHENTIK_TOKEN:?run the stack through tests/run-e2e.sh}
+    volumes:
+      - state:/state
+    networks:
+      - front
+
+secrets:
+  authentik_secret_key:
+    environment: N8N_E2E_AUTHENTIK_SECRET_KEY
+  authentik_db_password:
+    environment: N8N_E2E_AUTHENTIK_DB_PASSWORD
+
+volumes:
+  data:
+    labels: *labels
+  state:
+    labels: *labels
+
+networks:
+  # Authentik, its worker and its database
+  idp:
+    internal: true
+    labels: *labels
+  # the browser, the proxy, Authentik and n8n
+  front:
+    internal: true
+    labels: *labels
+  # the proxy and n8n alone
+  back:
+    internal: true
+    labels: *labels

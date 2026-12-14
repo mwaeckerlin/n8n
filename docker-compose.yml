@@ -1,0 +1,17 @@
+services:
+  n8n:
+    image: mwaeckerlin/n8n
+    build: .
+    # the user node of the upstream image
+    user: "1000:1000"
+    ports:
+      - ${BIND_ADDRESS:-127.0.0.1}:${PORT:-8678}:5678
+    environment:
+      # empty: n8n signs in with its own form; the proxy and its network are set in a deployment
+      N8N_AUTH_TRUSTED_NETWORKS: ${N8N_AUTH_TRUSTED_NETWORKS:-}
+      N8N_SECURE_COOKIE: "false"
+    volumes:
+      - data:/home/node/.n8n
+
+volumes:
+  data:

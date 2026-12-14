@@ -1,0 +1,32 @@
+# Builds the images of this repository and publishes them on Docker Hub, on
+# every push to the default branch, and in the hourly check when a parent
+# image or a download changed or the image is a week old. The build itself is
+# the reusable workflow docker-image.yml of mwaeckerlin/scratch; its README
+# explains the setup.
+
+name: docker
+
+on:
+  push:
+    branches: [master]
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+# one run per branch at a time; a push cancels the running pipeline of an earlier commit of the same branch, never a run started by hand
+concurrency:
+  group: docker-${{ github.ref_name }}${{ github.event_name == 'workflow_dispatch' && github.actor != 'github-actions[bot]' && format('-manual-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+jobs:
+  docker:
+    uses: mwaeckerlin/scratch/.github/workflows/docker-image.yml@master
+    permissions:
+      actions: write
+      contents: read
+    with:
+      architectures: '["amd64","arm64"]'
+      free-disk: true
+      # one job per command and architecture, each within the 15 minutes of a job; TESTS.md names the measured durations
+      test-jobs: '["npm run test:contracts", "npm run test:e2e:main", "npm run test:e2e:groups", "npm run test:e2e:mutant-network", "npm run test:e2e:mutant-accounts", "npm run test:e2e:mutant-groups"]'
+    secrets: inherit
