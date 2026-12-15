@@ -283,9 +283,13 @@ mutant-network)
     else
         fail "fails_on_the_mutant any-network" "the mutant did not start"
     fi
+    # before the cookie parser of n8n the sign-in reads neither the session nor
+    # the mark of the sign-out. The tests of the webhooks pass on this mutant:
+    # n8n routes its webhooks before its cookie parser, and the sign-in passes
+    # the paths of the webhooks on wherever it sits
     if mutant_up first; then
-        fails_at first test_a_webhook_behind_the_forward_auth_answers_the_signed_in_user_without_a_cookie 'assert n8n_cookies(answer) == [], answer.headers_array' \
-            test_sign_in.py::test_webhooks_answer_without_a_session test_sign_in.py::test_a_webhook_behind_the_forward_auth_answers_the_signed_in_user_without_a_cookie
+        fails_at first test_the_sign_out_of_n8n_signs_out_at_the_outpost 'expect(page).to_have_url(AT_AUTHENTIK)' \
+            test_sign_in.py::test_the_sign_out_of_n8n_signs_out_at_the_outpost
     else
         fail "fails_on_the_mutant first" "the mutant did not start"
     fi

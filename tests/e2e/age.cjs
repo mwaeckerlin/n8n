@@ -14,11 +14,14 @@ async function main() {
   if (!email || !/^\d+$/.test(hours ?? '')) throw new Error('usage: node - <email> <hours> < tests/e2e/age.cjs');
   const store = await openStore();
   try {
-    const account = (await store.accounts()).find((entry) => entry.email === email);
-    if (!account) throw new Error(`n8n has no account ${email}`);
-    if (!account.settings[VERIFIED_SETTING]) throw new Error(`${email} has no sign-in through the proxy to move`);
-    const moved = new Date(Date.parse(account.settings[VERIFIED_SETTING]) - Number(hours) * 3600 * 1000).toISOString();
-    await store.updateSettings(account.id, { [VERIFIED_SETTING]: moved });
+    const moved = await store.transaction(async (accounts) => {
+      const account = (await accounts.accounts()).find((entry) => entry.email === email);
+      if (!account) throw new Error(`n8n has no account ${email}`);
+      if (!account.settings[VERIFIED_SETTING]) throw new Error(`${email} has no sign-in through the proxy to move`);
+      const at = new Date(Date.parse(account.settings[VERIFIED_SETTING]) - Number(hours) * 3600 * 1000).toISOString();
+      await accounts.updateSettings(account.id, { [VERIFIED_SETTING]: at });
+      return at;
+    });
     console.log(`moved the last sign-in of ${email} through the proxy to ${moved}`);
   } finally {
     await store.close();

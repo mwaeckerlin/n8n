@@ -1,6 +1,6 @@
 {
   "name": "@mwaeckerlin/n8n",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "n8n of the upstream image, signed in by a trusted forward-auth proxy such as the Authentik outpost",
   "scripts": {
     "build": "docker compose build",

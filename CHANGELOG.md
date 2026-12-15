@@ -1,5 +1,10 @@
 # Changelog
 
+- 2026-12-15 **1.0.1**
+  - The browser image of the tests sets `PIP_ROOT_USER_ACTION=ignore`, so its build prints no warning about pip running as root.
+  - The end-to-end test that moves the last sign-in of a user past the maximum age reads and writes the account in one transaction of the database, as `n8n-users` does; it failed with `store.accounts is not a function`, and the tests of the expired API key and MCP key failed after it.
+  - The mutant test that moves the sign-in in front of the cookie parser of n8n now checks the sign-out, which needs the cookies; the webhook test it checked before passes on that mutant, because n8n answers webhooks before the cookie parser and the sign-in lets webhook paths through wherever it sits.
+
 - 2026-12-14 **1.0.0**
   - n8n of the newest upstream image, run as its unprivileged user.
   - Users who signed in at the identity provider in front of n8n, such as an Authentik outpost behind Traefik, land in the editor without the sign-in form of n8n; only the proxy in the trusted network can sign users in.

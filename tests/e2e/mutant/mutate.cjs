@@ -16,7 +16,7 @@ const MUTATIONS = {
   'any-network': ['settings.cjs', 'if (prefix !== undefined && Number(prefix) === 0) {', 'if (false) {'],
   // no path is served without the sign-in, the public API with a key among them: signs_in_nobody_on_the_public_api
   sessionless: ['settings.cjs', 'return prefixes.some((prefix) => lower === prefix || lower.startsWith(`${prefix}/`));', 'return false;'],
-  // the sign-in comes first, before the webhooks of n8n: test_a_webhook_behind_the_forward_auth_answers_the_signed_in_user_without_a_cookie
+  // the sign-in comes first, before the cookie parser of n8n, and reads no cookie: test_the_sign_out_of_n8n_signs_out_at_the_outpost
   first: ['hook.cjs', 'return cookieParser + 1;', 'return 0;'],
   // the owner setup of n8n stays open: test_the_owner_setup_of_n8n_is_closed
   'owner-setup': ['hook.cjs', 'closeOwnerSetup(internals.OwnerController, configuration.adminGroups);', ''],
